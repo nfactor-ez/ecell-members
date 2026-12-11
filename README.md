@@ -76,6 +76,8 @@ Profile photos come automatically from each member’s verified Google identity.
 - Publicity-done counts by category, categorized Board/Executive/Associate directory, photo and LinkedIn-ready profiles, notifications, and Board controls
 - Normalized PostgreSQL schema, RLS, email preapproval linking, immutable attendance history, and audit logs
 - Critical booking-rule unit tests
+- Three recurring SP publicity slots are generated daily at 6:30 PM, 7:30 PM, and 8:30 PM IST with a rolling 30-day schedule
+- Board members can create extra SP, Classroom, or MAHE slots and cancel individual slots without deleting booking or attendance history
 
 ## Verification
 

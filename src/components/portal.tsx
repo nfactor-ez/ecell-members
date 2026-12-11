@@ -37,7 +37,14 @@ const fmtTime = (value: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 };
 
-const formatDate = (value: string) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(new Date(`${value}T12:00:00+05:30`));
+const formatDate = (value: string) => {
+  const parsed = new Date(`${value}T12:00:00+05:30`);
+  return Number.isNaN(parsed.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(parsed);
+};
+const formatTimestampDate = (value: string) => {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "Date unavailable" : parsed.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
+};
 
 export function Portal({ initialView, member, demoMode = false, initialData }: { initialView: string; member: PortalIdentity | null; demoMode?: boolean; initialData?: PortalData | null }) {
   const router = useRouter();
@@ -203,7 +210,7 @@ function Dashboard({ slots, attendance, members, announcements, go, join, role, 
         <div className="quick-slots">{slots.filter((s) => !s.participantIds.includes(memberId) && s.status === "published").slice(0, 3).map((slot) => <QuickSlot key={slot.id} slot={slot} join={join} />)}{!slots.length && <Empty title="No publicity slots yet" text="Published slots will appear here." />}</div>
       </section>
       <section className="panel announcement"><PanelHeader kicker="ANNOUNCEMENTS" title="From the board" />
-        {announcements.map((item) => <div className="announcement-item" key={item.id}><span><Megaphone size={18} /></span><div><b>{item.title}</b><p>{item.body}</p><small>{new Date(item.publishedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })} · Board</small></div></div>)}
+        {announcements.map((item) => <div className="announcement-item" key={item.id}><span><Megaphone size={18} /></span><div><b>{item.title}</b><p>{item.body}</p><small>{formatTimestampDate(item.publishedAt)} · Board</small></div></div>)}
         {!announcements.length && <Empty title="No announcements" text="Board updates will appear here." />}
       </section>
     </div>
@@ -225,7 +232,7 @@ function BoardOverview({ slots, attendance, members, go }: { slots: Slot[]; atte
     </section>
     <div className="dashboard-grid board-overview">
       <section className="panel wide"><PanelHeader kicker="PUBLICITY CONTROL" title="Upcoming publicity slots" action="Create / manage" onAction={() => go("admin")} />
-        {slots.slice(0, 4).map((slot) => <div className="timeline-row" key={slot.id}><div className="time-block"><b>{fmtTime(slot.start)}</b><span>{formatDate(slot.date)}</span></div><i/><div className="timeline-main"><span className={`category-dot ${categoryClass(slot.category)}`}/><b>{slot.category}</b><p>{slot.location} · {slot.participantIds.length}/{slot.capacity} filled</p></div><span className="status success">Published</span></div>)}
+        {slots.filter((slot) => slot.status === "published").slice(0, 4).map((slot) => <div className="timeline-row" key={slot.id}><div className="time-block"><b>{fmtTime(slot.start)}</b><span>{formatDate(slot.date)}</span></div><i/><div className="timeline-main"><span className={`category-dot ${categoryClass(slot.category)}`}/><b>{slot.category}</b><p>{slot.location} · {slot.participantIds.length}/{slot.capacity} filled</p></div><span className="status success">Published</span></div>)}
       </section>
       <section className="panel"><PanelHeader kicker="MEMBER STRUCTURE" title="Members by designation"/><div className="role-breakdown"><div><span>Board</span><b>{byRole.Board}</b><i style={{width:`${members.length ? byRole.Board / members.length * 100 : 0}%`}}/></div><div><span>Executives</span><b>{byRole.Executive}</b><i style={{width:`${members.length ? byRole.Executive / members.length * 100 : 0}%`}}/></div><div><span>Associates</span><b>{byRole.Associate}</b><i style={{width:`${members.length ? byRole.Associate / members.length * 100 : 0}%`}}/></div></div><button className="secondary-btn full-width" onClick={() => go("members")}>Open member directory</button></section>
     </div>
@@ -234,9 +241,10 @@ function BoardOverview({ slots, attendance, members, go }: { slots: Slot[]; atte
 
 function BookingPage({ slots, members, join, cancel, memberId }: { slots: Slot[]; members: Member[]; join: (id: string) => void; cancel: (id: string) => void; memberId: string }) {
   const [date, setDate] = useState("all");
-  const filtered = slots.filter((s) => date === "all" || s.date === date);
-  const dates = [...new Set(slots.map((slot) => slot.date))];
-  const mine = slots.filter((s) => s.participantIds.includes(memberId));
+  const openSlots = slots.filter((slot) => slot.status === "published");
+  const filtered = openSlots.filter((slot) => date === "all" || slot.date === date);
+  const dates = [...new Set(openSlots.map((slot) => slot.date))];
+  const mine = openSlots.filter((slot) => slot.participantIds.includes(memberId));
   const categoryOrder: Category[] = ["SP Publicity", "Classroom Publicity", "MAHE Publicity"];
   return <>
     <div className="hero-strip"><div><span className="live-dot" /> PUBLICITY SLOTS ARE LIVE</div><h2>Fill your slot.<br/><em>Make an impact.</em></h2><p>Fill multiple non-overlapping slots. Changes appear instantly for everyone.</p><div className="hero-strip-meta"><span><CalendarDays size={16} /> {slots.length} open slots</span><span><Clock3 size={16} /> Filling closes 15 min before</span></div></div>
@@ -277,7 +285,7 @@ function QuickSlot({ slot, join }: { slot: Slot; join: (id: string) => void }) {
 
 function MyBookings({ slots, cancel, memberId }: { slots: Slot[]; cancel: (id: string) => void; memberId: string }) {
   const mine = slots.filter((s) => s.participantIds.includes(memberId));
-  return <section className="panel standalone"><PanelHeader kicker="UPCOMING" title={`${mine.length} filled publicity slots`} />{mine.map((s) => <div className="booking-list-row" key={s.id}><div className="calendar-tile"><b>{s.date.split("-")[2]}</b><span>NOV</span></div><div><span className={`category-label ${categoryClass(s.category)}`}>{s.category}</span><h3>{s.title}</h3><p><Clock3 size={14} /> {fmtTime(s.start)} – {fmtTime(s.end)} <MapPin size={14} /> {s.location}</p></div><button className="text-btn danger" onClick={() => cancel(s.id)}>Release slot</button></div>)}{!mine.length && <Empty title="No upcoming filled slots" text="Open Fill publicity slot to add your name." />}</section>;
+  return <section className="panel standalone"><PanelHeader kicker="UPCOMING" title={`${mine.length} filled publicity slots`} />{mine.map((s) => <div className="booking-list-row" key={s.id}><div className="calendar-tile"><b>{s.date.split("-")[2]}</b><span>{formatDate(s.date).split(" ").at(-1)}</span></div><div><span className={`category-label ${categoryClass(s.category)}`}>{s.category}</span><h3>{s.title}</h3><p><Clock3 size={14} /> {fmtTime(s.start)} – {fmtTime(s.end)} <MapPin size={14} /> {s.location}</p>{s.status === "cancelled" && <span className="status cancelled">Cancelled by Board</span>}</div>{s.status === "published" && <button className="text-btn danger" onClick={() => cancel(s.id)}>Release slot</button>}</div>)}{!mine.length && <Empty title="No upcoming filled slots" text="Open Fill publicity slot to add your name." />}</section>;
 }
 
 function AttendancePage({ slots, members, attendance, setAttendance, showToast, role, demoMode }: { slots: Slot[]; members: Member[]; attendance: AttendanceRow[]; setAttendance: React.Dispatch<React.SetStateAction<AttendanceRow[]>>; showToast: (s: string) => void; role: Role; demoMode: boolean }) {
@@ -289,7 +297,11 @@ function AttendancePage({ slots, members, attendance, setAttendance, showToast, 
   if (!publicitySlot) return <Empty title="No publicity slots" text="Create a publicity slot before marking attendance." />;
   const finalized = finalizedSlots.has(publicitySlot.id);
   const attendanceTier = role === "board" ? "Executive" : "Associate";
-  const rows = publicitySlot.participantIds.map((id) => ({ member: members.find((m) => m.id === id)!, status: attendance.find((a) => a.memberId === id && a.slotId === publicitySlot.id)?.status || "pending" as AttendanceStatus })).filter((row) => row.member.designation === attendanceTier);
+  const rows = publicitySlot.participantIds.flatMap((id) => {
+    const foundMember = members.find((listedMember) => listedMember.id === id);
+    if (!foundMember) return [];
+    return [{ member: foundMember, status: attendance.find((record) => record.memberId === id && record.slotId === publicitySlot.id)?.status || "pending" as AttendanceStatus }];
+  }).filter((row) => row.member.designation === attendanceTier);
   const mark = async (memberId: string, status: AttendanceStatus) => {
     const current = rows.find((row) => row.member.id === memberId)?.status;
     if (finalized && !(current === "absent" && status === "excused")) return showToast("Closed attendance cannot be changed back. An absent member can only be excused.");
@@ -383,11 +395,21 @@ function AdminPage({ showToast, slots, setSlots, members, attendance, auditLogs,
     setSlots((current) => [...current, newSlot]);
     showToast(`${form.category} slot created and published.`);
   };
+  const cancelSlot = async (slot: Slot) => {
+    if (!window.confirm(`Cancel ${slot.category} on ${formatDate(slot.date)} at ${fmtTime(slot.start)}? Filled-member history will be preserved.`)) return;
+    if (!demoMode) {
+      const { error } = await createClient().rpc("cancel_publicity_slot", { target_slot: slot.id });
+      if (error) return showToast(error.message);
+    }
+    setSlots((current) => current.map((item) => item.id === slot.id ? { ...item, status: "cancelled" } : item));
+    showToast("Publicity slot cancelled. Members can no longer fill it.");
+  };
   return <>
-    <section className="admin-hero"><div><p>BOARD ADMIN WORKSPACE</p><h2>Create and control<br/>publicity slots.</h2></div><span>{slots.length} slots currently published</span></section>
+    <section className="admin-hero"><div><p>BOARD ADMIN WORKSPACE</p><h2>Create and control<br/>publicity slots.</h2></div><span>{slots.filter((slot) => slot.status === "published").length} slots currently published</span></section>
     <section className="panel create-slot-panel"><PanelHeader kicker="CREATE NEW SLOT" title="Publish a publicity slot"/><form onSubmit={createSlot} className="create-slot-form"><label>Category<select value={form.category} onChange={(e) => setForm({...form, category:e.target.value as Category})}><option>SP Publicity</option><option>Classroom Publicity</option><option>MAHE Publicity</option></select></label><label>Date<input required type="date" value={form.date} onChange={(e) => setForm({...form,date:e.target.value})}/></label><label>Start time<input required type="time" value={form.start} onChange={(e) => setForm({...form,start:e.target.value})}/></label><label>End time<input required type="time" value={form.end} onChange={(e) => setForm({...form,end:e.target.value})}/></label><label className="location-field">Location<input required value={form.location} onChange={(e) => setForm({...form,location:e.target.value})}/></label><label>Maximum members<input type="number" min="1" max="100" value={form.capacity} onChange={(e) => setForm({...form,capacity:Number(e.target.value)})}/></label><button className="primary-btn" type="submit"><Plus size={16}/> Create and publish slot</button></form></section>
+    <section className="panel slot-management"><PanelHeader kicker="SCHEDULE" title="Published and cancelled slots"/><div>{slots.slice(0, 30).map((slot) => <article key={slot.id}><span className={`category-dot ${categoryClass(slot.category)}`}/><div><b>{slot.category}</b><p>{formatDate(slot.date)} · {fmtTime(slot.start)}–{fmtTime(slot.end)} · {slot.location} · {slot.participantIds.length}/{slot.capacity} filled</p></div><span className={`status ${slot.status === "cancelled" ? "cancelled" : "success"}`}>{slot.status}</span>{slot.status === "published" && <button className="cancel-slot" onClick={() => cancelSlot(slot)}><X size={14}/> Cancel</button>}</article>)}{!slots.length && <Empty title="No publicity slots" text="Daily SP slots appear automatically after the schedule migration is applied." />}</div></section>
     <section className="admin-actions"><button disabled><span><FileSpreadsheet size={21}/></span><div><b>Assign members by email</b><p>CSV import will unlock when the full roster arrives</p></div></button><button disabled><span><Download size={21}/></span><div><b>Export publicity report</b><p>Export controls are being prepared</p></div></button><button disabled><span><ShieldCheck size={21}/></span><div><b>Manage permissions</b><p>Roles are enforced through the approved member database</p></div></button></section>
-    <div className="dashboard-grid"><section className="panel wide"><PanelHeader kicker="OPERATIONS" title="Live system health"/><div className="health-grid"><Health value={String(members.length)} label="Active members"/><Health value={String(slots.filter((slot) => slot.status === "published").length)} label="Open publicity slots"/><Health value={attendance.length ? `${Math.round(attendance.filter((record) => record.status !== "pending").length / attendance.length * 100)}%` : "0%"} label="Attendance marked"/><Health value="0" label="Slot conflicts" good/></div></section><section className="panel"><PanelHeader kicker="AUDIT" title="Recent activity"/><div className="audit-list">{auditLogs.map((entry) => <p key={entry.id}><i/>{entry.action.replaceAll("_", " ")} <span>{new Date(entry.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</span></p>)}{!auditLogs.length && <Empty title="No audit activity" text="Administrative changes will appear here." />}</div></section></div>
+    <div className="dashboard-grid"><section className="panel wide"><PanelHeader kicker="OPERATIONS" title="Live system health"/><div className="health-grid"><Health value={String(members.length)} label="Active members"/><Health value={String(slots.filter((slot) => slot.status === "published").length)} label="Open publicity slots"/><Health value={attendance.length ? `${Math.round(attendance.filter((record) => record.status !== "pending").length / attendance.length * 100)}%` : "0%"} label="Attendance marked"/><Health value="0" label="Slot conflicts" good/></div></section><section className="panel"><PanelHeader kicker="AUDIT" title="Recent activity"/><div className="audit-list">{auditLogs.map((entry) => <p key={entry.id}><i/>{entry.action.replaceAll("_", " ")} <span>{formatTimestampDate(entry.createdAt)}</span></p>)}{!auditLogs.length && <Empty title="No audit activity" text="Administrative changes will appear here." />}</div></section></div>
   </>;
 }
 
@@ -397,6 +419,6 @@ function Empty({ title, text }: { title: string; text: string }) { return <div c
 function Health({ value, label, good }: { value: string; label: string; good?: boolean }) { return <div><span className={good ? "good" : ""}>{value}</span><p>{label}</p></div> }
 function AccessDenied({ onBack }: { onBack: () => void }) { return <div className="access-denied"><span><ShieldCheck size={30}/></span><h2>This area needs a higher role</h2><p>Your permissions are checked on every request, not only in the navigation.</p><button className="primary-btn" onClick={onBack}>Back to dashboard</button></div> }
 function PublicityTarget({ memberId, attendance }: { memberId: string; attendance: AttendanceRow[] }) { const done = attendance.filter((record) => record.memberId === memberId && record.status === "present").length; const target = 15; const left = Math.max(0, target - done); return <div className="impact-card"><span><Target size={17} /> Publicity target</span><b>{done} / {target} times done</b><div><i style={{ width: `${Math.min(100, done / target * 100)}%` }} /></div><small>{left ? `${left} more to complete your target` : "Target completed"}</small></div> }
-function NotificationPanel({ announcements, onClose }: { announcements: Announcement[]; onClose: () => void }) { return <aside className="notification-panel"><header><div><p>NOTIFICATIONS</p><h3>What’s new</h3></div><button onClick={onClose}><X size={17}/></button></header>{announcements.map((item) => <div key={item.id}><span className="notice-icon"><Megaphone size={16}/></span><p><b>{item.title}</b>{item.body}<small>{new Date(item.publishedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</small></p></div>)}{!announcements.length && <Empty title="You’re all caught up" text="Board notifications will appear here." />}</aside> }
+function NotificationPanel({ announcements, onClose }: { announcements: Announcement[]; onClose: () => void }) { return <aside className="notification-panel"><header><div><p>NOTIFICATIONS</p><h3>What’s new</h3></div><button onClick={onClose}><X size={17}/></button></header>{announcements.map((item) => <div key={item.id}><span className="notice-icon"><Megaphone size={16}/></span><p><b>{item.title}</b>{item.body}<small>{formatTimestampDate(item.publishedAt)}</small></p></div>)}{!announcements.length && <Empty title="You’re all caught up" text="Board notifications will appear here." />}</aside> }
 function MobileNav({ view, go, role }: { view: string; go: (v: string) => void; role: Role }) { const items = role === "board" ? [{ id: "dashboard", icon: Home, label: "Home" }, { id: "admin", icon: Plus, label: "Create" }, { id: "attendance", icon: ClipboardCheck, label: "Attend" }, { id: "members", icon: Users, label: "Members" }] : [{ id: "dashboard", icon: Home, label: "Home" }, { id: "book", icon: Megaphone, label: "Fill slot" }, { id: "bookings", icon: CalendarDays, label: "My slots" }, role === "associate" ? { id: "members", icon: Users, label: "Members" } : { id: "attendance", icon: ClipboardCheck, label: "Attend" }]; return <nav className="mobile-nav">{items.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => go(item.id)}><item.icon size={19}/><span>{item.label}</span></button>)}</nav> }
 const categoryClass = (category: Category) => category === "SP Publicity" ? "sp" : category === "Classroom Publicity" ? "classroom" : "mahe";
