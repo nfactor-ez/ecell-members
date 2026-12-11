@@ -51,7 +51,7 @@ begin
 
       if session_id is not null then
         insert into public.publicity_slots(session_id, starts_at, ends_at, capacity)
-        values(session_id, starts_at, ends_at, 4);
+        values(session_id, starts_at, ends_at, 10);
         created_count := created_count + 1;
       end if;
       session_id := null;

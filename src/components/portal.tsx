@@ -385,18 +385,37 @@ function MembersPage({ members, role, attendance }: { members: Member[]; role: R
 }
 
 function AdminPage({ showToast, slots, setSlots, members, attendance, auditLogs, demoMode }: { showToast: (s: string) => void; slots: Slot[]; setSlots: React.Dispatch<React.SetStateAction<Slot[]>>; members: Member[]; attendance: AttendanceRow[]; auditLogs: AuditEntry[]; demoMode: boolean }) {
-  const [form, setForm] = useState({ category: "SP Publicity" as Category, date: "", start: "18:30", end: "19:30", location: "Student Plaza", capacity: 4 });
+  const emptyForm = { category: "SP Publicity" as Category, title: "", date: "", start: "18:30", end: "19:30", location: "Student Plaza", capacity: 10 };
+  const [form, setForm] = useState(emptyForm);
+  const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const createSlot = async (event: React.FormEvent) => {
     event.preventDefault();
+    const slotTitle = form.title.trim() || form.category;
+    if (editingSlotId) {
+      if (!demoMode) {
+        const { error } = await createClient().rpc("update_publicity_slot", { target_slot: editingSlotId, category_name: form.category, slot_title: slotTitle, slot_date: form.date, start_time: form.start, end_time: form.end, slot_location: form.location, max_members: Number(form.capacity) });
+        if (error) return showToast(error.message);
+      }
+      setSlots((current) => current.map((slot) => slot.id === editingSlotId ? { ...slot, category: form.category, title: slotTitle, date: form.date, start: form.start, end: form.end, location: form.location, capacity: Number(form.capacity) } : slot));
+      setEditingSlotId(null);
+      setForm(emptyForm);
+      showToast("Publicity slot updated.");
+      return;
+    }
     let id = `slot-${Date.now()}`;
     if (!demoMode) {
-      const { data, error } = await createClient().rpc("create_publicity_slot", { category_name: form.category, slot_title: form.category, slot_date: form.date, start_time: form.start, end_time: form.end, slot_location: form.location, max_members: Number(form.capacity) }).single();
+      const { data, error } = await createClient().rpc("create_publicity_slot", { category_name: form.category, slot_title: slotTitle, slot_date: form.date, start_time: form.start, end_time: form.end, slot_location: form.location, max_members: Number(form.capacity) }).single();
       if (error) return showToast(error.message);
       id = (data as { id: string }).id;
     }
-    const newSlot: Slot = { id, category: form.category, title: form.category, date: form.date, start: form.start, end: form.end, location: form.location, capacity: Number(form.capacity), participantIds: [], bookingClosesAt: `${form.date}T${form.start}:00+05:30`, status: "published" };
+    const newSlot: Slot = { id, category: form.category, title: slotTitle, date: form.date, start: form.start, end: form.end, location: form.location, capacity: Number(form.capacity), participantIds: [], bookingClosesAt: `${form.date}T${form.start}:00+05:30`, status: "published" };
     setSlots((current) => [...current, newSlot]);
     showToast(`${form.category} slot created and published.`);
+  };
+  const startEditing = (slot: Slot) => {
+    setEditingSlotId(slot.id);
+    setForm({ category: slot.category, title: slot.title, date: slot.date, start: slot.start, end: slot.end, location: slot.location, capacity: slot.capacity });
+    showToast("Slot loaded into the editor above.");
   };
   const cancelSlot = async (slot: Slot) => {
     if (!window.confirm(`Cancel ${slot.category} on ${formatDate(slot.date)} at ${fmtTime(slot.start)}? Filled-member history will be preserved.`)) return;
@@ -409,8 +428,8 @@ function AdminPage({ showToast, slots, setSlots, members, attendance, auditLogs,
   };
   return <>
     <section className="admin-hero"><div><p>BOARD ADMIN WORKSPACE</p><h2>Create and control<br/>publicity slots.</h2></div><span>{slots.filter((slot) => slot.status === "published").length} slots currently published</span></section>
-    <section className="panel create-slot-panel"><PanelHeader kicker="CREATE NEW SLOT" title="Publish a publicity slot"/><form onSubmit={createSlot} className="create-slot-form"><label>Category<select value={form.category} onChange={(e) => setForm({...form, category:e.target.value as Category})}><option>SP Publicity</option><option>Classroom Publicity</option><option>MAHE Publicity</option></select></label><label>Date<input required type="date" value={form.date} onChange={(e) => setForm({...form,date:e.target.value})}/></label><label>Start time<input required type="time" value={form.start} onChange={(e) => setForm({...form,start:e.target.value})}/></label><label>End time<input required type="time" value={form.end} onChange={(e) => setForm({...form,end:e.target.value})}/></label><label className="location-field">Location<input required value={form.location} onChange={(e) => setForm({...form,location:e.target.value})}/></label><label>Maximum members<input type="number" min="1" max="100" value={form.capacity} onChange={(e) => setForm({...form,capacity:Number(e.target.value)})}/></label><button className="primary-btn" type="submit"><Plus size={16}/> Create and publish slot</button></form></section>
-    <section className="panel slot-management"><PanelHeader kicker="SCHEDULE" title="Published and cancelled slots"/><div>{slots.slice(0, 30).map((slot) => <article key={slot.id}><span className={`category-dot ${categoryClass(slot.category)}`}/><div><b>{slot.category}</b><p>{formatDate(slot.date)} · {fmtTime(slot.start)}–{fmtTime(slot.end)} · {slot.location} · {slot.participantIds.length}/{slot.capacity} filled</p></div><span className={`status ${slot.status === "cancelled" ? "cancelled" : "success"}`}>{slot.status}</span>{slot.status === "published" && <button className="cancel-slot" onClick={() => cancelSlot(slot)}><X size={14}/> Cancel</button>}</article>)}{!slots.length && <Empty title="No publicity slots" text="Daily SP slots appear automatically after the schedule migration is applied." />}</div></section>
+    <section className="panel create-slot-panel"><PanelHeader kicker={editingSlotId ? "EDIT EXISTING SLOT" : "CREATE NEW SLOT"} title={editingSlotId ? "Update publicity slot" : "Publish a publicity slot"}/><form onSubmit={createSlot} className="create-slot-form"><label>Category<select value={form.category} onChange={(e) => setForm({...form, category:e.target.value as Category})}><option>SP Publicity</option><option>Classroom Publicity</option><option>MAHE Publicity</option></select></label><label>Title<input placeholder={form.category} value={form.title} onChange={(e) => setForm({...form,title:e.target.value})}/></label><label>Date<input required type="date" value={form.date} onChange={(e) => setForm({...form,date:e.target.value})}/></label><label>Start time<input required type="time" value={form.start} onChange={(e) => setForm({...form,start:e.target.value})}/></label><label>End time<input required type="time" value={form.end} onChange={(e) => setForm({...form,end:e.target.value})}/></label><label className="location-field">Location<input required value={form.location} onChange={(e) => setForm({...form,location:e.target.value})}/></label><label>Maximum members<input type="number" min="1" max="100" value={form.capacity} onChange={(e) => setForm({...form,capacity:Number(e.target.value)})}/></label><button className="primary-btn" type="submit">{editingSlotId ? <Settings2 size={16}/> : <Plus size={16}/>} {editingSlotId ? "Update slot" : "Create and publish"}</button>{editingSlotId && <button className="secondary-btn" type="button" onClick={() => { setEditingSlotId(null); setForm(emptyForm); }}>Stop editing</button>}</form></section>
+    <section className="panel slot-management"><PanelHeader kicker="SCHEDULE" title="Published and cancelled slots"/><div>{slots.slice(0, 30).map((slot) => <article key={slot.id}><span className={`category-dot ${categoryClass(slot.category)}`}/><div><b>{slot.category}</b><p>{formatDate(slot.date)} · {fmtTime(slot.start)}–{fmtTime(slot.end)} · {slot.location} · {slot.participantIds.length}/{slot.capacity} filled</p></div><span className={`status ${slot.status === "cancelled" ? "cancelled" : "success"}`}>{slot.status}</span>{slot.status === "published" && <span className="slot-admin-actions"><button className="edit-slot" onClick={() => startEditing(slot)}><Settings2 size={14}/> Edit</button><button className="cancel-slot" onClick={() => cancelSlot(slot)}><X size={14}/> Cancel</button></span>}</article>)}{!slots.length && <Empty title="No publicity slots" text="Daily SP slots appear automatically after the schedule migration is applied." />}</div></section>
     <section className="admin-actions"><button disabled><span><FileSpreadsheet size={21}/></span><div><b>Assign members by email</b><p>CSV import will unlock when the full roster arrives</p></div></button><button disabled><span><Download size={21}/></span><div><b>Export publicity report</b><p>Export controls are being prepared</p></div></button><button disabled><span><ShieldCheck size={21}/></span><div><b>Manage permissions</b><p>Roles are enforced through the approved member database</p></div></button></section>
     <div className="dashboard-grid"><section className="panel wide"><PanelHeader kicker="OPERATIONS" title="Live system health"/><div className="health-grid"><Health value={String(members.length)} label="Active members"/><Health value={String(slots.filter((slot) => slot.status === "published").length)} label="Open publicity slots"/><Health value={attendance.length ? `${Math.round(attendance.filter((record) => record.status !== "pending").length / attendance.length * 100)}%` : "0%"} label="Attendance marked"/><Health value="0" label="Slot conflicts" good/></div></section><section className="panel"><PanelHeader kicker="AUDIT" title="Recent activity"/><div className="audit-list">{auditLogs.map((entry) => <p key={entry.id}><i/>{entry.action.replaceAll("_", " ")} <span>{formatTimestampDate(entry.createdAt)}</span></p>)}{!auditLogs.length && <Empty title="No audit activity" text="Administrative changes will appear here." />}</div></section></div>
   </>;
