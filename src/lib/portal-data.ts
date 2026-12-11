@@ -36,7 +36,9 @@ export async function loadPortalData(role: Role): Promise<PortalData> {
   const fillings = new Map<string, string[]>();
   for (const filling of fillingResult.error ? [] : fillingResult.data ?? []) fillings.set(filling.slot_id, [...(fillings.get(filling.slot_id) ?? []), filling.member_id]);
 
+  const today = istParts(new Date());
   return {
+    todayDate: today ? `${today.year}-${today.month}-${today.day}` : "",
     members: (memberResult.error ? [] : memberResult.data ?? []).map((row) => {
       const relation = row.department as { name?: string } | { name?: string }[] | null;
       const department = Array.isArray(relation) ? relation[0]?.name : relation?.name;

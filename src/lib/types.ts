@@ -49,6 +49,7 @@ export interface AuditEntry {
 }
 
 export interface PortalData {
+  todayDate: string;
   members: Member[];
   slots: Slot[];
   attendance: AttendanceRow[];

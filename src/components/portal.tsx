@@ -57,6 +57,7 @@ export function Portal({ initialView, member, demoMode = false, initialData }: {
   const [memberRecords] = useState<Member[]>(demoMode ? demoMembers : initialData?.members ?? []);
   const announcements = demoMode ? [] : initialData?.announcements ?? [];
   const auditLogs = demoMode ? [] : initialData?.auditLogs ?? [];
+  const todayDate = initialData?.todayDate || slots.map((slot) => slot.date).sort()[0] || "";
   const [sidebar, setSidebar] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [notifications, setNotifications] = useState(false);
@@ -168,10 +169,10 @@ export function Portal({ initialView, member, demoMode = false, initialData }: {
         <div className="page-content">
           {!canAccess ? <AccessDenied onBack={() => go("dashboard")} /> : (
             <div key={view}>
-                {view === "dashboard" && <Dashboard slots={slots} attendance={attendance} members={memberRecords} announcements={announcements} go={go} join={join} role={role} memberId={activeMemberId} />}
-                {view === "book" && <BookingPage slots={slots} members={memberRecords} join={join} cancel={cancel} memberId={activeMemberId} />}
+                {view === "dashboard" && <Dashboard slots={slots} attendance={attendance} members={memberRecords} announcements={announcements} go={go} join={join} role={role} memberId={activeMemberId} todayDate={todayDate} />}
+                {view === "book" && <BookingPage slots={slots} members={memberRecords} join={join} cancel={cancel} memberId={activeMemberId} todayDate={todayDate} />}
                 {view === "bookings" && <MyBookings slots={slots} cancel={cancel} memberId={activeMemberId} />}
-                {view === "attendance" && <AttendancePage slots={slots} members={memberRecords} attendance={attendance} setAttendance={setAttendance} showToast={showToast} role={role} demoMode={demoMode} />}
+                {view === "attendance" && <AttendancePage slots={slots} members={memberRecords} attendance={attendance} setAttendance={setAttendance} showToast={showToast} role={role} demoMode={demoMode} todayDate={todayDate} />}
                 {view === "members" && <MembersPage members={memberRecords} role={role} attendance={attendance} />}
                 {view === "admin" && <AdminPage showToast={showToast} slots={slots} setSlots={setSlots} members={memberRecords} attendance={attendance} auditLogs={auditLogs} demoMode={demoMode} />}
             </div>
@@ -184,7 +185,8 @@ export function Portal({ initialView, member, demoMode = false, initialData }: {
   );
 }
 
-function Dashboard({ slots, attendance, members, announcements, go, join, role, memberId }: { slots: Slot[]; attendance: AttendanceRow[]; members: Member[]; announcements: Announcement[]; go: (id: string) => void; join: (id: string) => void; role: Role; memberId: string }) {
+function Dashboard({ slots, attendance, members, announcements, go, join, role, memberId, todayDate }: { slots: Slot[]; attendance: AttendanceRow[]; members: Member[]; announcements: Announcement[]; go: (id: string) => void; join: (id: string) => void; role: Role; memberId: string; todayDate: string }) {
+  const twoDaySlots = slots.filter((slot) => isWithinTwoDayWindow(slot.date, todayDate));
   const mine = slots.filter((s) => s.participantIds.includes(memberId));
   const verified = attendance.filter((record) => record.memberId === memberId && record.status === "present");
   const resolved = attendance.filter((record) => record.memberId === memberId && record.status !== "pending" && record.status !== "excused");
@@ -207,7 +209,7 @@ function Dashboard({ slots, attendance, members, announcements, go, join, role, 
         <div className="donut-wrap"><div className="donut publicity-count"><span><b>{verified.length}</b><small>times</small></span></div><ul className="legend"><li><i className="sp" />SP publicity <b>{counts[0]}</b></li><li><i className="classroom" />Classroom <b>{counts[1]}</b></li><li><i className="mahe" />MAHE <b>{counts[2]}</b></li></ul></div>
       </section>
       <section className="panel wide"><PanelHeader kicker="AVAILABLE TODAY" title="Open slots, right now" action="See all" onAction={() => go("book")} />
-        <div className="quick-slots">{slots.filter((s) => !s.participantIds.includes(memberId) && s.status === "published").slice(0, 3).map((slot) => <QuickSlot key={slot.id} slot={slot} join={join} />)}{!slots.length && <Empty title="No publicity slots yet" text="Published slots will appear here." />}</div>
+        <div className="quick-slots">{twoDaySlots.filter((s) => !s.participantIds.includes(memberId) && s.status === "published").slice(0, 3).map((slot) => <QuickSlot key={slot.id} slot={slot} join={join} />)}{!twoDaySlots.length && <Empty title="No publicity slots yet" text="Today and tomorrow’s published slots will appear here." />}</div>
       </section>
       <section className="panel announcement"><PanelHeader kicker="ANNOUNCEMENTS" title="From the board" />
         {announcements.map((item) => <div className="announcement-item" key={item.id}><span><Megaphone size={18} /></span><div><b>{item.title}</b><p>{item.body}</p><small>{formatTimestampDate(item.publishedAt)} · Board</small></div></div>)}
@@ -239,9 +241,9 @@ function BoardOverview({ slots, attendance, members, go }: { slots: Slot[]; atte
   </>;
 }
 
-function BookingPage({ slots, members, join, cancel, memberId }: { slots: Slot[]; members: Member[]; join: (id: string) => void; cancel: (id: string) => void; memberId: string }) {
+function BookingPage({ slots, members, join, cancel, memberId, todayDate }: { slots: Slot[]; members: Member[]; join: (id: string) => void; cancel: (id: string) => void; memberId: string; todayDate: string }) {
   const [date, setDate] = useState("all");
-  const openSlots = slots.filter((slot) => slot.status === "published");
+  const openSlots = slots.filter((slot) => slot.status === "published" && isWithinTwoDayWindow(slot.date, todayDate));
   const filtered = openSlots.filter((slot) => date === "all" || slot.date === date);
   const dates = [...new Set(openSlots.map((slot) => slot.date))];
   const mine = openSlots.filter((slot) => slot.participantIds.includes(memberId));
@@ -288,9 +290,10 @@ function MyBookings({ slots, cancel, memberId }: { slots: Slot[]; cancel: (id: s
   return <section className="panel standalone"><PanelHeader kicker="UPCOMING" title={`${mine.length} filled publicity slots`} />{mine.map((s) => <div className="booking-list-row" key={s.id}><div className="calendar-tile"><b>{s.date.split("-")[2]}</b><span>{formatDate(s.date).split(" ").at(-1)}</span></div><div><span className={`category-label ${categoryClass(s.category)}`}>{s.category}</span><h3>{s.title}</h3><p><Clock3 size={14} /> {fmtTime(s.start)} – {fmtTime(s.end)} <MapPin size={14} /> {s.location}</p>{s.status === "cancelled" && <span className="status cancelled">Cancelled by Board</span>}</div>{s.status === "published" && <button className="text-btn danger" onClick={() => cancel(s.id)}>Release slot</button>}</div>)}{!mine.length && <Empty title="No upcoming filled slots" text="Open Fill publicity slot to add your name." />}</section>;
 }
 
-function AttendancePage({ slots, members, attendance, setAttendance, showToast, role, demoMode }: { slots: Slot[]; members: Member[]; attendance: AttendanceRow[]; setAttendance: React.Dispatch<React.SetStateAction<AttendanceRow[]>>; showToast: (s: string) => void; role: Role; demoMode: boolean }) {
-  const [selectedSlotId, setSelectedSlotId] = useState(slots.find((slot) => slot.id === "s2")?.id || slots[0]?.id || "");
-  const publicitySlot = slots.find((slot) => slot.id === selectedSlotId) || slots[0];
+function AttendancePage({ slots, members, attendance, setAttendance, showToast, role, demoMode, todayDate }: { slots: Slot[]; members: Member[]; attendance: AttendanceRow[]; setAttendance: React.Dispatch<React.SetStateAction<AttendanceRow[]>>; showToast: (s: string) => void; role: Role; demoMode: boolean; todayDate: string }) {
+  const visibleSlots = slots.filter((slot) => isWithinTwoDayWindow(slot.date, todayDate));
+  const [selectedSlotId, setSelectedSlotId] = useState(visibleSlots.find((slot) => slot.id === "s2")?.id || visibleSlots[0]?.id || "");
+  const publicitySlot = visibleSlots.find((slot) => slot.id === selectedSlotId) || visibleSlots[0];
   const [copied, setCopied] = useState(false);
   const [messageType, setMessageType] = useState<"before" | "after">("before");
   const [finalizedSlots, setFinalizedSlots] = useState<Set<string>>(() => new Set(slots.filter((slot) => slot.attendanceFinalized).map((slot) => slot.id)));
@@ -350,7 +353,7 @@ function AttendancePage({ slots, members, attendance, setAttendance, showToast, 
   const message = messageType === "before" ? beforeMessage : afterMessage;
   const copy = async () => { await navigator.clipboard.writeText(message); setCopied(true); setTimeout(() => setCopied(false), 2000); };
   return <div className="attendance-layout">
-    <section className="attendance-slot-picker"><div><span>{role === "board" ? "BOARD · EXECUTIVE ATTENDANCE" : "EXECUTIVE · ASSOCIATE ATTENDANCE"}</span><h2>Choose by category and timing</h2><p>You can mark attendance for {attendanceTier}s only. Lists update with the selected slot.</p></div><label><span>Category · date · timing</span><select value={publicitySlot.id} onChange={(event) => { setSelectedSlotId(event.target.value); setMessageType("before"); setCopied(false); }}>{slots.map((slot) => <option key={slot.id} value={slot.id}>{slot.category} · {formatDate(slot.date)} · {fmtTime(slot.start)}–{fmtTime(slot.end)}</option>)}</select></label></section>
+    <section className="attendance-slot-picker"><div><span>{role === "board" ? "BOARD · EXECUTIVE ATTENDANCE" : "EXECUTIVE · ASSOCIATE ATTENDANCE"}</span><h2>Choose by category and timing</h2><p>Showing today and tomorrow only. You can mark attendance for {attendanceTier}s.</p></div><label><span>Category · date · timing</span><select value={publicitySlot.id} onChange={(event) => { setSelectedSlotId(event.target.value); setMessageType("before"); setCopied(false); }}>{visibleSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.category} · {formatDate(slot.date)} · {fmtTime(slot.start)}–{fmtTime(slot.end)}</option>)}</select></label></section>
     <section className="panel attendance-main"><div className="slot-heading"><div><span className={`category-label ${categoryClass(publicitySlot.category)}`}>{publicitySlot.category}</span><h2>{publicitySlot.title}</h2><p><Clock3 size={15} /> {fmtTime(publicitySlot.start)}–{fmtTime(publicitySlot.end)} <MapPin size={15} /> {publicitySlot.location}</p></div><span className={`status ${finalized ? "success" : "warning"}`}>{finalized ? "Attendance closed" : "In progress"}</span></div>
       <div className="attendance-rule"><Lock size={17}/><p><b>Final attendance rule</b>Mark who was present. When attendance is closed, every unmarked filled member becomes absent. After that, absent can only be changed to excused.</p></div>
       <div className="bulkbar"><span>{rows.length} filled {attendanceTier} members</span><div><button disabled={finalized || !rows.length} onClick={markAllPresent}><CheckCircle2 size={15} /> Mark all present</button><button disabled={finalized || !rows.length} onClick={closeAttendance}><ShieldCheck size={15} /> Close attendance</button></div></div>
@@ -422,3 +425,9 @@ function PublicityTarget({ memberId, attendance }: { memberId: string; attendanc
 function NotificationPanel({ announcements, onClose }: { announcements: Announcement[]; onClose: () => void }) { return <aside className="notification-panel"><header><div><p>NOTIFICATIONS</p><h3>What’s new</h3></div><button onClick={onClose}><X size={17}/></button></header>{announcements.map((item) => <div key={item.id}><span className="notice-icon"><Megaphone size={16}/></span><p><b>{item.title}</b>{item.body}<small>{formatTimestampDate(item.publishedAt)}</small></p></div>)}{!announcements.length && <Empty title="You’re all caught up" text="Board notifications will appear here." />}</aside> }
 function MobileNav({ view, go, role }: { view: string; go: (v: string) => void; role: Role }) { const items = role === "board" ? [{ id: "dashboard", icon: Home, label: "Home" }, { id: "admin", icon: Plus, label: "Create" }, { id: "attendance", icon: ClipboardCheck, label: "Attend" }, { id: "members", icon: Users, label: "Members" }] : [{ id: "dashboard", icon: Home, label: "Home" }, { id: "book", icon: Megaphone, label: "Fill slot" }, { id: "bookings", icon: CalendarDays, label: "My slots" }, role === "associate" ? { id: "members", icon: Users, label: "Members" } : { id: "attendance", icon: ClipboardCheck, label: "Attend" }]; return <nav className="mobile-nav">{items.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => go(item.id)}><item.icon size={19}/><span>{item.label}</span></button>)}</nav> }
 const categoryClass = (category: Category) => category === "SP Publicity" ? "sp" : category === "Classroom Publicity" ? "classroom" : "mahe";
+const isWithinTwoDayWindow = (date: string, todayDate: string) => {
+  if (!todayDate) return true;
+  const start = new Date(`${todayDate}T00:00:00+05:30`).getTime();
+  const value = new Date(`${date}T00:00:00+05:30`).getTime();
+  return Number.isFinite(value) && value >= start && value < start + 2 * 86400000;
+};
